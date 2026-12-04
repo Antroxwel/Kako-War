@@ -212,7 +212,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
         <button class="big tbtn" id="tDaily" style="background:#1e6fd9;box-shadow:0 6px 0 #0f3d7a">🗓️ Denná výzva<small id="tDailyP">Nový level každý deň</small></button>
         <button class="big tbtn alt" id="tCustom">⚔️ Vlastná bitka<small>1 až 4 hráči, všetky nastavenia</small></button>
         <button class="big tbtn" id="tOnline" style="background:#2fae4e;box-shadow:0 6px 0 #1b6b2f">🌐 Online hra<small>Každý na svojom mobile</small></button>
-        <p class="cloudi" id="cloudT">💾 Postup sa ukladá len v tomto zariadení</p>
+        <p class="cloudi" style="opacity:.5;margin:0">verzia 4.12 · 13:20</p><p class="cloudi" id="cloudT">💾 Postup sa ukladá len v tomto zariadení</p>
         <div class="themes tlang"><button class="th lg2" data-l="sk">🇸🇰 Slovensky</button><button class="th lg2" data-l="en">🇬🇧 English</button></div>
       </div>
     </div>
@@ -2792,45 +2792,42 @@ function netLeave(toTitle){const N=NET;if(!N)return;try{N.unsub.forEach(u=>u())}
   netRestore();NET=null;$('again').textContent='Odveta';
   if(state!=='menu'){state='menu';stopMusic();projs=[];fires=[];if(paused)setPause(false);for(const id of['end','arsenal','sRes'])$(id).hidden=true}
   if(toTitle){$('net').hidden=true;showTitle()}updBar()}
-// ---- P2P room (PeerJS) for builds outside Claude ----
-function loadPeerJS(){return new Promise((res,rej)=>{if(window.Peer)return res();const urls=['https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.5/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'];let i=0;
-  const tryN=()=>{if(i>=urls.length)return rej(new Error('peerjs'));const sc=document.createElement('script');sc.src=urls[i++];sc.onload=()=>window.Peer?res():tryN();sc.onerror=tryN;document.head.appendChild(sc)};tryN()})}
-function p2pRoom(){
-  const PFX='kakowar1-';
-  async function join(name){await loadPeerJS();
-    const L={},PH=[],pres=new Map(),conns=new Map();let myPres={},me=null,hub=false,hubConn=null,peer=null,alive=true,pend=0;
-    const snapP=()=>{const a=[{peer:me,by:null,isMe:true,sameTab:true,kind:'viewer',guest:false,presence:myPres,updatedAt:Date.now()}];for(const[id,p]of pres)if(id!==me)a.push({peer:id,by:null,isMe:false,sameTab:false,kind:'viewer',guest:false,presence:p.p,updatedAt:p.t});return a};
+// ---- MQTT room (public broker over secure WebSocket) for builds outside Claude ----
+function loadMQTT(){return new Promise((res,rej)=>{if(window.mqtt&&window.mqtt.connect)return res();const urls=['https://cdn.jsdelivr.net/npm/mqtt@5.17.0/dist/mqtt.min.js','https://unpkg.com/mqtt@5.17.0/dist/mqtt.min.js'];let i=0;
+  const tryN=()=>{if(i>=urls.length)return rej(new Error('mqtt'));const sc=document.createElement('script');sc.src=urls[i++];sc.onload=()=>window.mqtt&&window.mqtt.connect?res():tryN();sc.onerror=tryN;document.head.appendChild(sc)};tryN()})}
+function mqttRoom(){
+  const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+  const conn=(url,me,will)=>new Promise((res,rej)=>{let c;try{c=mqtt.connect(url,{clientId:'kw_'+me,clean:true,connectTimeout:8000,reconnectPeriod:2000,keepalive:20,will})}catch(e){return rej(e)}
+    const t=setTimeout(()=>{try{c.end(true)}catch(_){}rej('timeout')},9000);
+    c.once('connect',()=>{clearTimeout(t);res(c)});c.once('error',e=>{clearTimeout(t);try{c.end(true)}catch(_){}rej(e)})});
+  async function join(name){await loadMQTT();
+    const me='p'+Math.random().toString(36).slice(2,10),base='kakowar1/'+name+'/',pt=base+'p/';
+    let cl=null,err=null;
+    for(const url of BROKERS){try{cl=await conn(url,me,{topic:pt+me,payload:'',retain:true,qos:0});break}catch(e){err=e}}
+    if(!cl)throw{code:'upstream_error',message:String(err&&err.message||err)};
+    const L={},PH=[],pres=new Map();let myPres=Object.freeze({}),alive=true,pend=0;
+    const snapP=()=>{const a=[{peer:me,by:null,isMe:true,sameTab:true,kind:'viewer',guest:false,presence:myPres,updatedAt:Date.now()}];for(const[id,p]of pres)a.push({peer:id,by:null,isMe:false,sameTab:false,kind:'viewer',guest:false,presence:p.p,updatedAt:p.t});return a};
     const notify=()=>{if(pend)return;pend=setTimeout(()=>{pend=0;if(!alive)return;const P=snapP();for(const h of PH)try{h({peers:P,joined:[],left:[],updated:[]})}catch(e){console.error(e)}},16)};
     const deliver=(topic,data,from)=>{for(const h of(L[topic]||[]))try{h({topic,data,peer:from,by:null,isMe:from===me,sameTab:from===me,kind:'viewer',guest:false})}catch(e){console.error(e)}};
-    const send=(c,m)=>{try{if(c&&c.open)c.send(m)}catch(e){}};
-    const fromHub=m=>{if(!m||typeof m!=='object')return;if(m.t==='ev')deliver(m.topic,m.data,m.from);else if(m.t==='pr'){pres.set(m.from,{p:Object.freeze(m.p||{}),t:Date.now()});notify()}else if(m.t==='bye'){pres.delete(m.from);notify()}};
-    const hubOn=(c)=>{const id=c.peer;conns.set(id,c);
-      c.on('open',()=>{send(c,{t:'pr',from:me,p:myPres});for(const[pid,p]of pres)if(pid!==id)send(c,{t:'pr',from:pid,p:p.p})});
-      c.on('data',m=>{if(!m||typeof m!=='object')return;if(m.t==='ev'){deliver(m.topic,m.data,id);for(const[oid,oc]of conns)if(oid!==id)send(oc,{t:'ev',topic:m.topic,data:m.data,from:id})}
-        else if(m.t==='pr'){pres.set(id,{p:Object.freeze(m.p||{}),t:Date.now()});notify();for(const[oid,oc]of conns)if(oid!==id)send(oc,{t:'pr',from:id,p:m.p})}});
-      const gone=()=>{if(!conns.has(id))return;conns.delete(id);pres.delete(id);notify();for(const oc of conns.values())send(oc,{t:'bye',from:id})};
-      c.on('close',gone);c.on('error',gone)};
-    const mk=id=>new Promise((res,rej)=>{const p=id?new Peer(id,{debug:0}):new Peer({debug:0});let done=false;
-      p.on('open',pid=>{done=true;res(p)});p.on('error',e=>{if(!done){done=true;try{p.destroy()}catch(_){}rej(e)}else if(hub===false&&e&&e.type==='peer-unavailable'){}});
-      setTimeout(()=>{if(!done){done=true;try{p.destroy()}catch(_){}rej({type:'timeout'})}},12000)});
-    try{peer=await mk(PFX+name);hub=true;me=peer.id;peer.on('connection',c=>hubOn(c));peer.on('disconnected',()=>{try{alive&&peer.reconnect()}catch(_){}})}
-    catch(e){if(!e||e.type!=='unavailable-id')throw{code:'upstream_error',message:String(e&&e.type)};
-      peer=await mk(null);me=peer.id;
-      hubConn=peer.connect(PFX+name,{reliable:true,serialization:'json'});
-      await new Promise((res,rej)=>{let ok=false;hubConn.on('open',()=>{ok=true;res()});hubConn.on('error',()=>{if(!ok)rej({code:'upstream_error'})});setTimeout(()=>{if(!ok)rej({code:'upstream_error',message:'timeout'})},12000)});
-      hubConn.on('data',fromHub);hubConn.on('close',()=>{for(const id of[...pres.keys()])pres.delete(id);notify()});
-      send(hubConn,{t:'pr',p:myPres})}
+    cl.on('message',(topic,buf)=>{if(!alive)return;const s=buf?buf.toString():'';
+      if(topic===base+'e'){let m;try{m=JSON.parse(s)}catch(e){return}if(!m||m.f===me||typeof m.t!=='string')return;deliver(m.t,m.d,String(m.f))}
+      else if(topic.startsWith(pt)){const id=topic.slice(pt.length);if(id===me)return;if(!s){if(pres.delete(id))notify();return}
+        let m;try{m=JSON.parse(s)}catch(e){return}if(!m||typeof m.p!=='object'||Date.now()-(+m.ts||0)>20000)return;pres.set(id,{p:Object.freeze(m.p),t:Date.now()});notify()}});
+    cl.subscribe([base+'e',pt+'+'],{qos:0});
+    const pub=()=>{try{cl.publish(pt+me,JSON.stringify({p:myPres,ts:Date.now()}),{retain:true,qos:0})}catch(e){}};
+    pub();
+    const hb=setInterval(()=>{if(!alive)return;pub();let ch=false;const now=Date.now();for(const[id,p]of pres)if(now-p.t>13000){pres.delete(id);ch=true}if(ch)notify()},4000);
+    cl.on('connect',()=>{if(alive)pub()});
     return{name,
-      emit:async(topic,data)=>{if(!alive)return;deliver(topic,data,me);if(hub){for(const c of conns.values())send(c,{t:'ev',topic,data,from:me})}else send(hubConn,{t:'ev',topic,data})},
+      emit:async(topic,data)=>{if(!alive)return;deliver(topic,data,me);try{cl.publish(base+'e',JSON.stringify({f:me,t:topic,d:data}),{qos:0})}catch(e){}},
       on:(t,h)=>{(L[t]=L[t]||[]).push(h);return()=>{L[t]=(L[t]||[]).filter(x=>x!==h)}},
-      presence:async p=>{const np=Object.assign({},myPres,p);for(const k in p)if(p[k]===null)delete np[k];myPres=Object.freeze(np);notify();
-        if(hub){for(const c of conns.values())send(c,{t:'pr',from:me,p:myPres})}else send(hubConn,{t:'pr',p:myPres})},
+      presence:async p=>{const np=Object.assign({},myPres,p);for(const k in p)if(p[k]===null)delete np[k];myPres=Object.freeze(np);notify();pub()},
       peers:snapP,onPeers:h=>{PH.push(h);setTimeout(()=>{if(alive){const P=snapP();h({peers:P,joined:P,left:[],updated:[]})}},0);return()=>{const i=PH.indexOf(h);if(i>=0)PH.splice(i,1)}},
-      connected:()=>alive&&!!peer&&!peer.disconnected,onConnection:h=>{setTimeout(()=>h(true));return()=>{}},
-      leave:async()=>{alive=false;try{peer.destroy()}catch(_){}}}}
+      connected:()=>alive&&cl.connected,onConnection:h=>{setTimeout(()=>h(cl.connected));return()=>{}},
+      leave:async()=>{if(!alive)return;alive=false;clearInterval(hb);try{cl.publish(pt+me,'',{retain:true,qos:0},()=>{try{cl.end()}catch(_){}})}catch(e){}setTimeout(()=>{try{cl.end(true)}catch(_){}},800)}}}
   return{join}}
 
-(async()=>{const inClaude=typeof claude!=='undefined'&&claude.use;try{ROOM=inClaude?await claude.use('room'):p2pRoom()}catch(e){ROOM=null}ROOMok=!!ROOM;
+(async()=>{const inClaude=typeof claude!=='undefined'&&claude.use;try{ROOM=inClaude?await claude.use('room'):mqttRoom()}catch(e){ROOM=null}ROOMok=!!ROOM;
   if(!$('net').hidden){netShow(NET?'lobby':'home')}$('nInfo2').textContent=ROOM?'':'';})();
 
 ammo=[0,1,2,3].map(()=>WPN.map(w=>w.ammo));
