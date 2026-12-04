@@ -212,7 +212,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
         <button class="big tbtn" id="tDaily" style="background:#1e6fd9;box-shadow:0 6px 0 #0f3d7a">🗓️ Denná výzva<small id="tDailyP">Nový level každý deň</small></button>
         <button class="big tbtn alt" id="tCustom">⚔️ Vlastná bitka<small>1 až 4 hráči, všetky nastavenia</small></button>
         <button class="big tbtn" id="tOnline" style="background:#2fae4e;box-shadow:0 6px 0 #1b6b2f">🌐 Online hra<small>Každý na svojom mobile</small></button>
-        <p class="cloudi" style="opacity:.5;margin:0">verzia 4.12 · 13:20</p><p class="cloudi" id="cloudT">💾 Postup sa ukladá len v tomto zariadení</p>
+        <p class="cloudi" style="opacity:.5;margin:0">verzia 4.12 · 14:30</p><p class="cloudi" id="cloudT">💾 Postup sa ukladá len v tomto zariadení</p>
         <div class="themes tlang"><button class="th lg2" data-l="sk">🇸🇰 Slovensky</button><button class="th lg2" data-l="en">🇬🇧 English</button></div>
       </div>
     </div>
@@ -1115,7 +1115,7 @@ function flyPath(sx,sy,tx,ty){
       if(dx&&dy&&(!free[r*cols+nc]||!free[nr*cols+c]))continue;prev[ni]=i;q[t++]=ni}}
   if(prev[g]<0)return null;
   const path=[];for(let i=g;i!==s0;i=prev[i])path.push([(i%cols)*C+4,(i/cols|0)*C+4]);path.reverse();path.push([tx,ty]);
-  return path.filter((q,k)=>k%2===0||k===path.length-1);
+  return path;
 }
 function makeProj(def,x,y,vx,vy){if(ceil&&y<ceilAt(x)+6){y=ceilAt(x)+14;vy=Math.max(vy,60)}return{sticky:def.style==='sticky',boomer:def.boomer,fw:def.fw,x,y,vx,vy,t:0,owner:active,style:def.style,wind:!!def.wind,contact:!!def.contact,fuse:def.fuse||0,bounce:def.bounce||0,R:def.R,dmg:def.dmg,spawn:def.spawn,fire:def.fire||0}}
 function updProjs(dt){
@@ -1161,7 +1161,12 @@ function updProjs(dt){
       if(p.path&&p.path.length){while(p.wi<p.path.length-1&&Math.hypot(p.path[p.wi][0]-p.x,p.path[p.wi][1]-p.y)<7)p.wi++;[gx,gy]=p.path[p.wi]}
       else{gx=p.x+Math.sin(p.t*3)*20;gy=p.y+Math.cos(p.t*2.3)*14;if(Math.random()<dt*2)floats.push({x:p.x,y:p.y-16,txt:'?',col:'#9bc23c',life:.6})}
       const dx=gx-p.x,dy=gy-p.y,dd=Math.hypot(dx,dy)||1,st=Math.min(dd,sp*dt),nx=p.x+dx/dd*st,ny=p.y+dy/dd*st;
-      if(!solid(nx,ny)){p.x=nx;p.y=ny}else p.path=null;
+      if(p.ghost>0){p.ghost-=dt;p.x=nx;p.y=ny}
+      else if(!solid(nx,ny)){p.x=nx;p.y=ny;p.blk=0}
+      else if(!solid(nx,p.y)){p.x=nx}
+      else if(!solid(p.x,ny)){p.y=ny}
+      else{p.blk=(p.blk||0)+dt;if(p.blk>.3){p.ghost=.45;p.blk=0}if(p.re>.15)p.re=.15}
+      p.pw=(p.pw||0)+dt;if(p.pw>1.4){const dg=Math.hypot(tg.x-p.x,tg.y-10-p.y);if(p.pd!=null&&dg>p.pd-14)p.ghost=.6;p.pd=dg;p.pw=0}
       if(Math.random()<dt*8)tone(1300+rnd(-200,200),.05,.02,'sawtooth');
       const d=Math.hypot(tg.x-p.x,tg.y-10-p.y);
       if(d<14&&tg.mask>0){p.dead=true;for(let k=0;k<10;k++)parts.push({x:p.x,y:p.y,vx:rnd(-120,120),vy:rnd(-120,20),life:.6,c:'#222',r:1.5,nograv:true});const rem=maskAbsorb(tg,p.dmg);if(rem>0){curShooter=p.team;hurt(tg,rem);tg.poison=true}continue}
@@ -1992,7 +1997,7 @@ function updBar(){
 
 // ---------- kamera ----------
 function resize(){
-  const r=view.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,3);
+  const r=view.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);
   CW=r.width;CH=r.height;cv.width=CW*dpr;cv.height=CH*dpr;
   const sMin=Math.min(CW/WW,CH/(WH-50));s=zoomS?Math.max(sMin,Math.min(2.4,zoomS)):Math.min(1.3,Math.max(CW/1500,CH/(WH-50)));
   clampCam();
@@ -2707,7 +2712,7 @@ function netFlush(){const N=NET;let n=0;
     if(!e.length)continue;N.q++;N.r.emit('d',{g:N.gid,q:N.q,e}).catch(()=>{});n++}
   if(N.out.length>400)N.out.splice(0,N.out.length-400)}
 function netHostTick(dt){const N=NET;if(!N.out)return;N.acc+=dt;N.pacc+=dt;
-  if(N.pacc>=.1){N.pacc=0;netGamePres()}
+  if(N.pacc>=.066){N.pacc=0;netGamePres()}
   if(N.acc<.1)return;N.acc=0;const now=performance.now();
   if(N.needFrom!=null&&now-N.lastK>1200){netKey(N.needFrom);N.needFrom=null;N.lastK=now}
   netDiff(N.out,false);
@@ -2754,11 +2759,13 @@ function netApply(e){const N=NET;
     case 'u':{const cf=NCOLL[e[1]];if(!cf||!e[3]||typeof e[3]!=='object')break;const M=N.items[e[1]];let o=M.get(e[2]);if(!o){o={};M.set(e[2],o)}
       for(const k in e[3]){if(BADK.has(k)||k[0]==='_')continue;let v=e[3][k];if(v&&typeof v==='object'&&v.$u){delete o[k];continue}v=nDec(v);
         if(k==='say'&&v&&typeof v.t==='number')v.t+=N.off||0;
-        if(cf.sm&&(k==='x'||k==='y')&&typeof v==='number'){if(typeof o[k]!=='number'||Math.abs(o[k]-v)>160)o[k]=v;o['_'+k]=v}else o[k]=v}break}
+        if(cf.sm&&(k==='x'||k==='y')){o[k]=v;o._b=null}else o[k]=v}break}
     case 's':{const g=NSPAWN[e[1]];if(!g)break;const it=nDec(e[2]);if(!it||typeof it!=='object'||Array.isArray(it))break;const a=g();if(a.length<900)a.push(it);break}
     case 'b':if(typeof e[1]==='number')boomFX(e[1],e[2],Math.min(200,e[3]||20));break;
     case 'n':if(e[1]==='t')tone(e[2],Math.min(2,e[3]),Math.min(.3,e[4]),['sine','square','sawtooth','triangle'].includes(e[5])?e[5]:undefined);else if(e[1]==='z')noise(Math.min(2,e[2]),Math.min(1,e[3]),e[4]);break;
     case 'T':{let i=e[1];if(!Array.isArray(e[2]))break;for(const op of e[2]){if(i===N.tap){try{netTop(op)}catch(_){}N.tap++}else if(i>N.tap){N.sync=false;netNeed();return 'gap'}i++}break}}}
+function nSamp(o,x,y,t){const b=o._b||(o._b=[]);const L=b[b.length-1];if(L&&t<=L[0])return;
+  if(L&&Math.hypot(x-L[1],y-L[2])>220)b.length=0;if(!b.length&&typeof o.x!=='number'){o.x=x;o.y=y}b.push([t,x,y]);if(b.length>6)b.shift()}
 function netApplyG(P){const N=NET,g=P.g;if(!g)return;const now=performance.now(),o=now-g.n;if(N.off==null||o<N.off)N.off=o;
   if(typeof g.q==='number'){if(g.q>N.q){if(!N.behindT)N.behindT=now;else if(now-N.behindT>1500){N.behindT=0;N.sync=false;netNeed()}}else N.behindT=0}
   const turnCh=g.tn!==N.tn||g.ti!==N.ti;N.tn=g.tn;N.ti=g.ti;
@@ -2770,12 +2777,17 @@ function netApplyG(P){const N=NET,g=P.g;if(!g)return;const now=performance.now()
   if(turnCh||!mine||now-N.lastLocal>1500){aimA=g.aa;power=g.pw;wpn[ti]=g.wp|0;target=g.tg;N.sA=aimA;N.sP=power}
   if(turnCh){walkDir=0;thrust=false;follow=true;$('arsenal').hidden=true;if(g.tn>0){tone(660,.12,.1);setTimeout(()=>tone(880,.15,.1),120)}if(mine&&g.st==='aim'){vib(120);floats.push({x:active?active.x:0,y:active?active.y-70:0,txt:'Tvoj ťah!',col:'#fff',life:1.6})}}
   if(P.f)for(const nm in P.f){const cf=NCOLL[nm],M=N.items[nm];if(!cf||!M||!Array.isArray(P.f[nm]))continue;
-    for(const r of P.f[nm]){const ob=M.get(r[0]);if(!ob)continue;cf.f.forEach((k,j)=>{const v=r[j+1];if(cf.sm&&(k==='x'||k==='y')&&typeof v==='number'){if(typeof ob[k]!=='number'||Math.abs(ob[k]-v)>160)ob[k]=v;ob['_'+k]=v}else if(!(mine&&k==='face'&&now-N.lastLocal<1500))ob[k]=v})}}
+    const st=g.n+N.off;for(const r of P.f[nm]){const ob=M.get(r[0]);if(!ob)continue;let sx=null,sy=null;cf.f.forEach((k,j)=>{const v=r[j+1];if(k==='x')sx=v;else if(k==='y')sy=v;else if(!(mine&&k==='face'&&now-N.lastLocal<1500))ob[k]=v});
+      if(typeof sx==='number'&&typeof sy==='number'){if(cf.sm)nSamp(ob,sx,sy,st);else{ob.x=sx;ob.y=sy}}}}
   if(g.end&&!N.endShown){N.endShown=true;const E=g.end;if(E.st)stats=E.st;if(E.cn)crateN=E.cn;state='end';showEnd(typeof E.t==='number'?E.t:-1)}
   if(turnCh)updBar()}
 function netGuestStep(dt){const N=NET;if(!N.ready)return;const now=performance.now();if(!N.sync&&now-N.lastNeed>1500)netNeed();
-  for(const nm in NCOLL){const cf=NCOLL[nm];if(!cf.sm)continue;for(const o of cf.g()){if(typeof o._x!=='number')continue;
-    if(typeof o.vx==='number'&&(nm==='projs'||o.air)){o._x+=o.vx*dt;o._y+=(o.vy||0)*dt}const k=Math.min(1,dt*16);o.x+=(o._x-o.x)*k;o.y+=(o._y-o.y)*k}}
+  const rt=now-120;
+  for(const nm in NCOLL){const cf=NCOLL[nm];if(!cf.sm)continue;for(const o of cf.g()){const b=o._b;if(!b||!b.length)continue;
+    let j=-1;for(let i=b.length-1;i>=0;i--)if(b[i][0]<=rt){j=i;break}
+    if(j<0){o.x=b[0][1];o.y=b[0][2]}
+    else if(j===b.length-1){const L=b[j],P=b[j-1];if(P&&L[0]>P[0]){const e=Math.min(rt-L[0],110)/(L[0]-P[0]);o.x=L[1]+(L[1]-P[1])*e;o.y=L[2]+(L[2]-P[2])*e}else{o.x=L[1];o.y=L[2]}}
+    else{const A=b[j],B=b[j+1],f=(rt-A[0])/(B[0]-A[0]);o.x=A[1]+(B[1]-A[1])*f;o.y=A[2]+(B[2]-A[2])*f}}}
   for(const b of bricks){b.vy=(b.vy||0)+G*dt;b.x+=(b.vx||0)*dt;b.y+=b.vy*dt;b.r=(b.r||0)+(b.vr||0)*dt;b.t=(b.t||0)+dt;if(b.t>3||solid(b.x,b.y))b.dead=true}bricks=bricks.filter(b=>!b.dead);
   if(state==='aim'&&isFinite(timeLeft)){timeLeft=Math.max(0,timeLeft-dt);if(timeLeft<5.5){const sec=Math.ceil(timeLeft);if(sec!==lastBeep){lastBeep=sec;tone(sec<=2?1100:880,.07,.07)}}}
   shake*=.86;if(shake<.3)shake=0;camFollow(dt);
